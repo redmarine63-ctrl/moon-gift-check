@@ -1,0 +1,94 @@
+{
+  "snapshot_of": "GenRank rankings API response",
+  "category": {
+    "key": "products-sports-camping",
+    "name_ko": "캠핑 및 등산 장비",
+    "url": "https://www.genrank.com/ko-kr/c/products-sports-camping"
+  },
+  "week_start": "2026-12-20",
+  "previous_week": "2026-12-13",
+  "methodology_version": "7.2",
+  "source": "GenRank.com",
+  "rankings": [
+    {
+      "rank": 1,
+      "name": "코베아",
+      "slug": "코베아",
+      "score": 200.0597,
+      "previous_rank": 1,
+      "url": "https://www.genrank.com/ko-kr/e/코베아"
+    },
+    {
+      "rank": 2,
+      "name": "네이처하이크",
+      "slug": "네이처하이크",
+      "score": 116.648,
+      "previous_rank": 2,
+      "url": "https://www.genrank.com/ko-kr/e/네이처하이크"
+    },
+    {
+      "rank": 3,
+      "name": "스노우피크",
+      "slug": "스노우피크",
+      "score": 90.815,
+      "previous_rank": 4,
+      "url": "https://www.genrank.com/ko-kr/e/스노우피크"
+    },
+    {
+      "rank": 4,
+      "name": "MSR",
+      "slug": "msr-2",
+      "score": 82.85,
+      "previous_rank": 5,
+      "url": "https://www.genrank.com/ko-kr/e/msr-2"
+    },
+    {
+      "rank": 5,
+      "name": "스노우라인",
+      "slug": "스노우라인",
+      "score": 74.6416,
+      "previous_rank": 3,
+      "url": "https://www.genrank.com/ko-kr/e/스노우라인"
+    },
+    {
+      "rank": 6,
+      "name": "카즈미",
+      "slug": "카즈미",
+      "score": 58.0723,
+      "previous_rank": 7,
+      "url": "https://www.genrank.com/ko-kr/e/카즈미"
+    },
+    {
+      "rank": 7,
+      "name": "Hilleberg",
+      "slug": "hilleberg-2",
+      "score": 47.5234,
+      "previous_rank": 6,
+      "url": "https://www.genrank.com/ko-kr/e/hilleberg-2"
+    },
+    {
+      "rank": 8,
+      "name": "헬리녹스",
+      "slug": "헬리녹스",
+      "score": 47.0723,
+      "previous_rank": 8,
+      "url": "https://www.genrank.com/ko-kr/e/헬리녹스"
+    },
+    {
+      "rank": 9,
+      "name": "헬리녹스 체어원",
+      "slug": "헬리녹스-체어원",
+      "score": 47.0222,
+      "previous_rank": 9,
+      "url": "https://www.genrank.com/ko-kr/e/헬리녹스-체어원"
+    },
+    {
+      "rank": 10,
+      "name": "Osprey",
+      "slug": "osprey-2",
+      "score": 44.9849,
+      "previous_rank": 10,
+      "url": "https://www.genrank.com/ko-kr/e/osprey-2"
+    }
+  ]
+}

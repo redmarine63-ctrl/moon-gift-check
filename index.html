@@ -3,18 +3,50 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>달빛 선물검수소 — AI가 추천한 선물, 그 사람에게도 좋은 선물일까요?</title>
-<meta name="description" content="GenRank 실제 AI 추천 후보와 내가 고른 후보를 받는 사람의 현실 조건으로 양방향 검수합니다. 출처: GenRank.com">
+<title>달빛 선물검수소 — AI가 1위로 꼽은 선물, 우리 아빠도 통과할까?</title>
+<meta name="description" content="선물 고르기 전에 30초만 검수하세요. GenRank 실제 AI 추천 후보와 내가 고른 후보를 받는 사람의 현실 조건으로 양방향 검수합니다. 출처: GenRank.com">
+<link rel="canonical" href="https://moon-gift-check.pages.dev/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="달빛 선물검수소 — AI가 1위로 꼽은 선물, 우리 아빠도 통과할까?">
+<meta property="og:description" content="AI는 추천합니다. 달빛은 검수합니다. AI 추천 후보와 내가 고른 후보를 현실 조건으로 양방향 검수합니다.">
+<meta property="og:url" content="https://moon-gift-check.pages.dev/">
+<meta property="og:image" content="https://moon-gift-check.pages.dev/og-image.png">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main>
   <header>
     <p class="moon">달빛 선물검수소</p>
-    <h1>그 선물, 정말 그 사람에게 맞을까요?</h1>
-    <p class="sub">AI가 추천한 선물도, 내가 고른 선물도. 받는 사람의 취향과 현실을 기준으로 다시 검수합니다.</p>
+    <h1>AI가 1위로 꼽은 선물, 우리 아빠도 통과할까?</h1>
+    <p class="sub">선물 고르기 전에 30초만 검수하세요. AI가 추천한 선물도, 그 사람에게 맞는지는 따로 확인해야 하니까요.</p>
     <p class="slogan">AI는 추천합니다. 달빛은 검수합니다.</p>
+    <div class="presets">
+      <button type="button" data-preset="dad">아빠 · 생신 · 5만원</button>
+      <button type="button" data-preset="lover">연인 · 기념일 · 10만원</button>
+      <button type="button" data-preset="coworker">동료 · 집들이 · 3만원</button>
+    </div>
   </header>
+
+
+  <section class="result example" aria-label="판정 예시">
+    <h2>판정 예시 <span class="stamp warn">보류</span> <span class="stamp fail">탈락</span></h2>
+    <p class="mention">실제 측정 데이터 기반 예시입니다. 아버지 · 생신 · 예산 50,000원 조건,
+      <a href="https://www.genrank.com/ko-kr/c/products-sports-camping" target="_blank" rel="noopener">캠핑 및 등산 장비</a>
+      카테고리, 측정 주차 2026-12-20. 출처: GenRank.com</p>
+    <p><strong>코베아</strong> — AI 추천 1위(지난주 1위)
+      <span class="stamp warn">보류</span><br>
+      가격 정보가 없어 예산 적합성은 미확인입니다. 그래서 "조건부 적합"으로만 볼 수 있고,
+      구매 전 가격 확인이 필요합니다.
+      <a href="https://www.genrank.com/ko-kr/e/%EC%BD%94%EB%B2%A0%EC%95%84" target="_blank" rel="noopener">GenRank 브랜드 원본</a></p>
+    <p><strong>나의 후보: 경량 등산용 GPS 기기</strong> (내가 입력한 가격 89,000원)
+      <span class="stamp fail">탈락</span><br>
+      예산 50,000원을 넘어 탈락입니다. AI 추천 순위가 높아도, 내가 고른 후보라도,
+      현실 조건과 충돌하면 통과하지 못합니다.</p>
+    <p class="mention">없는 정보는 지어내지 않습니다. 확인되지 않은 항목은 미확인으로 분리하고,
+      평가 가능한 정보가 부족하면 판정을 유보합니다.
+      이번 주 측정 스냅샷: <a href="snapshot-2026-12-20.json">snapshot-2026-12-20.json</a></p>
+  </section>
 
   <section class="card">
     <h2 class="step">STEP 01 · 선물 상황 입력 (필수 4개)</h2>

@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://moon-gift-check.pages.dev/sitemap.xml

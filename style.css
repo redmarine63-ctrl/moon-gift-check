@@ -25,3 +25,16 @@ button{padding:14px;border:0;border-radius:12px;background:#f6d98b;color:#23203a
 .mention{color:#c9cbe0;line-height:1.6}
 .reasons{margin:8px 0 0;padding-left:18px;color:#d8daea;line-height:1.7}
 footer{margin-top:32px;text-align:center;color:#aeb3d4;line-height:1.6}
+
+.presets{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0 4px}
+.presets button{flex:1 1 auto;padding:11px 10px;font-size:15px;background:#1a2145;color:#f6d98b;border:1px solid #f6d98b}
+.example{margin-bottom:14px;line-height:1.7}
+.example a{color:#f6d98b}
+.stamp{display:inline-block;padding:1px 9px;border:2px solid currentColor;border-radius:6px;font-size:13px;font-weight:800;transform:rotate(-3deg);vertical-align:middle}
+.basis{color:#aeb3d4;font-size:12px}
+.result.stats p{margin:4px 0;line-height:1.7}
+.result.reversal p{margin:4px 0;line-height:1.7}
+.result a{color:#f6d98b}
+
+.quickfill{display:grid;gap:8px;margin-top:12px}
+.quickfill button{padding:11px;font-size:15px}

@@ -1,55 +1,83 @@
-# 달빛 선물검수소 (moon-gift-check) — GenRank 개발 트랙 MVP
+# 달빛 선물검수소 (moon-gift-check)
 
-착수: 2026-12-22 (쿠키 최종 설계 + 제미나이 교차 검수 8.5/10, 보드 88번)
-목표: 12/28 1차 제출, 마감 2027-01-11
+AI는 추천합니다. 달빛은 검수합니다.
 
-## 설계 원문 대조 완료 (2026-12-22, 쿠키 드라이브 업로드본)
-원문 `genrank-2027-gpt-plan.md`와 대조해 MVP를 원문 규격으로 정렬했다.
-- 핵심 함수 6개를 원문 이름 그대로 구현: `loadCategories`,
-  `loadRankings`, `validateGift`, `buildGiftResult`,
-  `saveGiftResult`(LocalStorage), `shareGiftResult`(Canvas 검수
-  완료증 + Web Share, 민감 금액 비공개).
-- API 흐름 (공식 API v2 확정, 쿠키 2026-12-22): Base
-  `https://www.genrank.com/api/v2`, Auth `Authorization: Bearer
-  ${GENRANK_API_KEY}` (키는 grk_ 시작, Cloudflare 환경변수 전용).
-  `GET /categories?language=ko&q={2~100자}&limit=1000&offset=0` →
-  `GET /categories/{key}/rankings?language=ko&limit=50&offset=0`.
-  응답 필드 그대로 사용: categories[] {key,name_ko,match.score},
-  rankings[] {name,rank,score,previous_rank}, week_start.
-  score는 같은 카테고리·주차 안에서만 비교, previous_rank null=신규.
-  프록시는 `functions/api/categories.js`·`rankings.js`로 분리하고
-  공통 가드(Origin 허용목록 + IP 분당 10회, 429 Retry-After 전달)는
-  `_genrank.js`. 키는 환경변수 `GENRANK_API_KEY` 전용.
-- UX 3단계(봉투 선택 → 검수 → 검수표/완료증), 조건 변경 시 API
-  재호출 없이 판정 즉시 재계산(쿼터 보호), 선물 예정일 D-day 계산,
-  사용 목적 포함 현실 조건 검수, 화면·완료증에 `출처: GenRank.com`.
-- **데모/하드코딩 후보 전면 제거 완료** (쿠키 2026-12-22 회신 기준:
-  12/28 1차 제출·최종 배포본 데모 제거 필수, 지어낸 데이터 0).
-  빈 응답·장애 시 가짜 샘플 없이 "해당 분야 응답 없음/일시 지연"만
-  표시한다. 가격 등 API에 없는 값은 지어내지 않고 "구매 전 확인
-  필요"로 표시한다.
+GenRank.com의 실제 AI 추천 데이터를 활용해, AI가 추천한 선물 후보와
+사용자가 직접 생각한 후보를 같은 기준으로 양방향 검수하는 웹 서비스입니다.
+AI 추천 순위를 다시 보여주는 서비스가 아니라, AI 추천이 실제 사람의
+삶에서도 유효한지 검증합니다.
 
-## 남은 것
-1. API 키 발급·Cloudflare Pages 배포 경로 — 대표님 일어나시면 쿠키와
-   함께 정한다 (키는 환경변수 `GENRANK_API_KEY`에만, 슬랙/GitHub 비노출).
-2. 실제 후보로 판정 변화 검증 → 영상 트랙 화면 녹화 소스.
+- 배포 주소: https://moon-gift-check.pages.dev
+- 데이터 출처: GenRank.com (화면과 결과에 측정 주차와 원본 링크 표기)
 
-## 2026-12-24 GPT 최종 통합 기획서 반영
-- 양방향 검수: AI 추천 후보 + 사용자 직접 후보(가격 입력 가능)를
-  같은 기준으로 검수. 나의 후보는 matrix(pin) 조회로 GenRank 언급
-  여부를 확인하고, 실패 시 순위 목록 대조로 대체한다. 순위권에
-  없다는 사실을 "AI가 모른다"로 단정하지 않는다.
-- 필수 입력 4개: 받는 사람·관계·예산·선물 목적. 취향·기피·보유·
-  공간·예정일은 선택 입력.
-- 점수 엔진: 취향30·목적25·예산20·중복15·공간10. 정보 없는 항목은
-  0점이 아니라 미확인으로 분리해 "74/80점 (평가 가능한 항목 기준)"
-  형태로 표시. 필수 탈락: 확인된 예산 초과·기피 충돌·보유 중복.
-  판정: 추천/조건부/우선순위 낮음/탈락/판단 유보.
-- 결과 화면: 가장 적합한 후보, 제외 후보, 나의 후보 결과, 전체
-  검수 목록(개인 적합성 순, AI 순위와 별개 표기), GenRank 원본
-  데이터 링크, 측정 주차, 출처: GenRank.com.
-- 보안: 모든 외부 데이터·사용자 입력 escapeHtml 처리(XSS 방지),
-  입력 디바운스 300ms, 에러 분기(503 미설정/429 한도/403/400/
-  빈 카테고리/빈 순위/네트워크)별 안내 문구.
-- API 키는 Cloudflare Pages Secret GENRANK_API_KEY 전용
-  (대표님 직접 등록). 키 없이는 503 안내만 표시, 가짜 데이터 없음.
+## 어떻게 동작하나
+
+1. 받는 사람·관계·예산·선물 목적(필수 4개)과 선택 조건(나의 후보,
+   취향, 기피 요소, 이미 보유한 물건, 보관 공간)을 입력합니다.
+2. GenRank 카테고리·순위 데이터에서 실제 AI 추천 후보를 가져옵니다.
+3. 취향 30 · 목적 25 · 예산 20 · 중복 15 · 공간 10 기준으로
+   개인 적합성을 계산합니다.
+4. AI 순위와 개인 판정 순위를 같은 카테고리·측정 주차 안에서 비교하고,
+   검수 통계(통과·보류·탈락)를 함께 보여줍니다.
+
+## 판정 원칙
+
+- 없는 정보는 지어내지 않습니다. 가격·크기처럼 API에 없는 값은
+  "미확인"으로 분리하고, 근거 없는 기본 점수를 주지 않습니다.
+- 각 항목에 근거 수준을 표시합니다: 확인(가격·보유 목록 대조 등),
+  추론(이름·카테고리 키워드 일치), 미확인(정보 없음).
+- 평가 가능한 배점 합이 50 미만이면 "판단 유보"(보류)로 둡니다.
+  예산 하나만 확인돼도 만점이 되는 분모 함정을 막기 위해서입니다.
+- 확인된 예산 초과·기피 요소 충돌·보유 중복은 탈락입니다.
+- 판정 도장: 통과(추천) · 보류(조건부·판단 유보) · 탈락(조건 충돌).
+- 나의 후보가 GenRank 순위권에 없다는 사실을 "AI가 모른다"고
+  단정하지 않습니다.
+- GenRank 점수와 순위는 같은 카테고리·측정 주차 안에서만 비교합니다.
+- 빈 응답·장애 시 가짜 후보를 보여주지 않고 안내 문구만 표시합니다.
+
+## 쓴 GenRank API 경로
+
+서버(Cloudflare Pages Functions)가 프록시하며, API 키는 환경변수
+`GENRANK_API_KEY`(Secret)에만 둡니다. 저장소와 화면에 키를 드러내지
+않습니다.
+
+| 화면 경로 | GenRank API | 용도 |
+|---|---|---|
+| `GET /api/categories?q=...` | `GET /api/v2/categories?language=ko&q={2~100자}` | 선물 분야 카테고리 검색 |
+| `GET /api/rankings?key=...` | `GET /api/v2/categories/{key}/rankings?language=ko` | 카테고리 AI 추천 순위 |
+| `GET /api/matrix?key=...&pin=...` | `GET /api/v2/categories/{key}/matrix?language=ko&pin=...` | 나의 후보 언급 여부 확인 |
+
+공통 가드(Origin 허용목록, IP 분당 제한, 429 전달)는
+`functions/api/_genrank.js`에 있습니다.
+
+주차별 측정 스냅샷은 `snapshot-2026-12-20.json`처럼 파일로 남깁니다
+(캠핑 및 등산 장비 카테고리 상위 10개, 측정 주 2026-12-20).
+
+## 실행 방법
+
+정적 파일(index.html, app.js, style.css)과 Pages Functions로 구성된
+Cloudflare Pages 프로젝트입니다.
+
+- 로컬에서 화면만 보려면 정적 서버로 `index.html`을 열면 됩니다.
+  단, `/api/*` 프록시가 없으면 데이터 조회는 동작하지 않습니다.
+- 배포 환경에서는 Cloudflare Pages에 프로젝트를 만들고 환경변수
+  `GENRANK_API_KEY`를 Secret으로 등록한 뒤 배포합니다.
+- 점수 엔진 테스트: `node tests/engine.test.js`
+  (가격 없음→미확인, 크기 없음→미확인, 보유 미입력→미확인,
+  취향 미입력→미확인, 전부 입력→5항목 평가, 예산 초과→탈락,
+  기피 충돌→탈락, 평가 가능 배점 50 미만→판단 유보 등)
+
+## 파일 구성
+
+- `index.html` — 첫 화면(질문형 제목, 실데이터 판정 예시, 원터치 체험)
+- `app.js` — 검수 엔진(`validateGift`), 순위 역전·통계, 렌더링
+- `style.css` — 스타일
+- `functions/api/` — GenRank API 프록시
+- `tests/engine.test.js` — 점수 엔진 테스트
+- `og-image.png`, `robots.txt`, `sitemap.xml` — 공유·검색 노출
+- `snapshot-2026-12-20.json` — 이번 주 측정 스냅샷
+
+## 보안
+
+모든 외부 데이터와 사용자 입력은 escapeHtml을 거쳐 렌더링합니다.
+공유 리포트 이미지에는 예산 같은 민감 금액을 넣지 않습니다.
