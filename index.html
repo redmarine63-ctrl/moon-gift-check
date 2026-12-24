@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>달빛 선물검수소 — AI가 추천한 선물, 그 사람에게도 좋은 선물일까요?</title>
+<meta name="description" content="GenRank 실제 AI 추천 후보와 내가 고른 후보를 받는 사람의 현실 조건으로 양방향 검수합니다. 출처: GenRank.com">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+  <header>
+    <p class="moon">달빛 선물검수소</p>
+    <h1>그 선물, 정말 그 사람에게 맞을까요?</h1>
+    <p class="sub">AI가 추천한 선물도, 내가 고른 선물도. 받는 사람의 취향과 현실을 기준으로 다시 검수합니다.</p>
+    <p class="slogan">AI는 추천합니다. 달빛은 검수합니다.</p>
+  </header>
+
+  <section class="card">
+    <h2 class="step">STEP 01 · 선물 상황 입력 (필수 4개)</h2>
+    <label>받는 사람 *
+      <input id="recipient" type="text" placeholder="예: 아버지, 연인, 직장 동료">
+    </label>
+    <label>관계 *
+      <select id="relation">
+        <option value="">선택해 주세요</option>
+        <option value="부모님">부모님</option><option value="연인">연인</option>
+        <option value="친구">친구</option><option value="동료">동료</option>
+        <option value="아이">아이</option><option value="기타">기타</option>
+      </select>
+    </label>
+    <label>예산 (원) *
+      <input id="budget" type="number" min="0" step="1000" value="50000">
+    </label>
+    <label>선물 목적 *
+      <input id="purpose" type="text" placeholder="예: 생신, 집들이, 출근길에 쓰라고">
+    </label>
+
+    <h2 class="step">STEP 02 · 나의 후보 (양방향 검수)</h2>
+    <label>내가 생각한 선물 후보
+      <input id="myCandidate" type="text" placeholder="예: 경량 등산용 GPS 기기">
+    </label>
+    <label>나의 후보 가격 (원, 알면 입력)
+      <input id="myPrice" type="number" min="0" step="1000" placeholder="모르면 비워 두세요">
+    </label>
+    <label>선물 분야 검색 (GenRank 카테고리)
+      <input id="categoryQuery" type="text" value="선물" placeholder="예: 장난감, 도서, 생활용품, 취미용품">
+    </label>
+
+    <h2 class="step">STEP 03 · 추가 조건 (선택)</h2>
+    <label>취향 키워드
+      <input id="taste" type="text" placeholder="예: 커피, 실용적인">
+    </label>
+    <label>기피 요소
+      <input id="avoid" type="text" placeholder="예: 향수, 술">
+    </label>
+    <label>이미 갖고 있는 것
+      <input id="owned" type="text" placeholder="예: 텀블러, 향수">
+    </label>
+    <label>보관 공간
+      <select id="space">
+        <option value="넉넉함">넉넉함</option><option value="보통" selected>보통</option><option value="좁음">좁음(원룸·책상 위)</option>
+      </select>
+    </label>
+    <label>선물 예정일
+      <input id="giftDate" type="date">
+    </label>
+    <button id="check">양방향 검수 시작</button>
+    <button id="share" type="button" disabled>달빛 검수 리포트 공유</button>
+    <p id="status" class="status" role="status"></p>
+  </section>
+
+  <section id="results"></section>
+  <footer>
+    <p>검수 결과는 입력 조건에 따른 적합성 검토이며, 선물의 성공을 보장하지 않습니다.</p>
+    <p>출처: GenRank.com</p>
+  </footer>
+</main>
+<script src="app.js"></script>
+</body>
+</html>

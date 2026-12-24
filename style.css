@@ -1,0 +1,27 @@
+*{box-sizing:border-box}
+body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#101736;color:#f4f1e6}
+main{max-width:680px;margin:0 auto;padding:32px 20px 48px}
+.moon{color:#f6d98b;font-weight:700;letter-spacing:.04em}
+h1{font-size:clamp(28px,6vw,40px);line-height:1.25;margin:8px 0}
+.sub{color:#c9cbe0;line-height:1.6}
+.slogan{color:#f6d98b;font-weight:700}
+.card{background:#1a2145;border:1px solid #333d6b;border-radius:16px;padding:20px;display:grid;gap:14px}
+.step{margin:6px 0 0;font-size:15px;color:#f6d98b}
+.list-title{margin:24px 0 4px}
+button:disabled{opacity:.45;cursor:not-allowed}
+label{display:grid;gap:6px;font-size:14px;color:#d8daea}
+input,select{padding:11px 12px;border-radius:10px;border:1px solid #3a4470;background:#101736;color:#f4f1e6;font-size:16px}
+button{padding:14px;border:0;border-radius:12px;background:#f6d98b;color:#23203a;font-size:17px;font-weight:800;cursor:pointer}
+.status{margin:0;color:#aeb3d4;font-size:13px;min-height:18px;line-height:1.6}
+.status a{color:#f6d98b}
+.result{background:#1a2145;border:1px solid #333d6b;border-radius:16px;padding:18px 20px;margin-top:14px}
+.result.highlight{border-color:#f6d98b}
+.result.mine{border-color:#8fe3a8}
+.result h2{margin:0 0 6px;font-size:19px}
+.result .name{font-size:22px;font-weight:800;margin:4px 0}
+.rank{font-size:13px;color:#aeb3d4;font-weight:400}
+.verdict{font-weight:800;line-height:1.6}
+.pass{color:#8fe3a8}.warn{color:#f6d98b}.fail{color:#ff9d9d}
+.mention{color:#c9cbe0;line-height:1.6}
+.reasons{margin:8px 0 0;padding-left:18px;color:#d8daea;line-height:1.7}
+footer{margin-top:32px;text-align:center;color:#aeb3d4;line-height:1.6}
