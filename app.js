@@ -107,9 +107,12 @@ async function loadCategories(query) {
       key: c.key,
       name: c.name_ko ?? c.name_en ?? String(c.key ?? ""),
       matchScore: c.match?.score ?? 0,
+      // 측정 데이터가 있는 카테고리를 우선한다. 이름만 잘 맞는 빈 카테고리
+      // (예: "선물" 검색의 선물용 과자, brands 0)를 고르면 후보가 0개가 된다.
+      hasData: (c.brands ?? 0) > 0 || (c.leaders?.length ?? 0) > 0 || (c.questions ?? 0) > 0,
     }))
     .filter((c) => c.key != null && c.name)
-    .sort((a, b) => b.matchScore - a.matchScore);
+    .sort((a, b) => (b.hasData - a.hasData) || (b.matchScore - a.matchScore));
 }
 
 async function loadRankings(key) {
@@ -355,8 +358,12 @@ async function runCheck(refetch) {
       status.textContent = "GenRank 실제 후보를 조회 중이에요…";
       const categories = await loadCategories(input.categoryQuery);
       if (!categories.length) throw new ApiError(200, "empty_categories");
-      const category = categories[0];
-      const { candidates, measuredAt } = await loadRankings(category.key);
+      // 첫 카테고리에 측정 후보가 없으면 다음 카테고리로 넘어간다 (최대 5개).
+      let category = null, candidates = [], measuredAt = null;
+      for (const c of categories.slice(0, 5)) {
+        const r = await loadRankings(c.key);
+        if (r.candidates.length) { category = c; candidates = r.candidates; measuredAt = r.measuredAt; break; }
+      }
       if (!candidates.length) throw new ApiError(200, "empty_rankings");
       lastRankings = { category, candidates, measuredAt,
         query: input.categoryQuery, fetchedAt: new Date().toLocaleString("ko-KR") };
