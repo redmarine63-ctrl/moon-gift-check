@@ -75,7 +75,7 @@ function readConditions() {
     purpose: document.getElementById("purpose").value.trim(),
     categoryQuery: document.getElementById("categoryQuery").value.trim(),
     myCandidate: myName
-      ? { name: myName, price: myPriceRaw === "" ? null : Number(myPriceRaw) || null, source: "user" }
+      ? { name: myName, price: myPriceRaw === "" ? null : Number(myPriceRaw) || null, priceSource: "user", source: "user" }
       : null,
     taste: splitKeywords(document.getElementById("taste").value),
     avoid: splitKeywords(document.getElementById("avoid").value),
@@ -198,11 +198,11 @@ function validateGift(candidate, input) {
   // 예산 20 — 확인된 가격만 판정
   if (candidate.price != null) {
     if (candidate.price > input.budget) {
-      hardFail = hardFail || `확인된 가격 ${candidate.price.toLocaleString()}원이 예산 ${input.budget.toLocaleString()}원을 넘어요`;
+      hardFail = hardFail || `${candidate.priceSource === "user" ? "사용자 입력 가격" : "확인된 가격"} ${candidate.price.toLocaleString()}원이 예산 ${input.budget.toLocaleString()}원을 넘어요`;
       parts.push({ label: "예산", max: 20, earned: 0, basis: "확인", note: hardFail });
     } else {
       parts.push({ label: "예산", max: 20, earned: 20, basis: "확인",
-        note: `예산 안에 들어와요 (${candidate.price.toLocaleString()}원)` });
+        note: `예산 안에 들어와요 (${candidate.priceSource === "user" ? "사용자 입력 가격 " : ""}${candidate.price.toLocaleString()}원)` });
     }
   } else {
     parts.push({ label: "예산", max: 20, earned: null, basis: "미확인", note: "가격 정보 미확인 — 구매 전 가격 확인 필요" });
@@ -235,22 +235,34 @@ function validateGift(candidate, input) {
   const unconfirmed = parts.filter((p) => p.earned == null).map((p) => p.label);
   const ratio = maxSum ? earnedSum / maxSum : 0;
 
+  // 판정 4단계: 통과(검수 완료) / 부분 검수(일부 확인·잠정) /
+  // 확인 필요(정보 부족) / 탈락(조건 충돌).
+  // 평가 가능 배점 50 미만 후보를 "조건부 적합"으로 표시하지 않는다.
   let verdict;
   if (hardFail) verdict = { label: "탈락 — 조건과 충돌해요", cls: "fail", stamp: "탈락" };
-  else if (maxSum < 50) verdict = { label: "판단 유보 — 평가 가능한 정보가 부족해요", cls: "warn", stamp: "보류" };
-  else if (ratio >= 0.8) verdict = { label: "추천 후보 — 이 사람에게 맞아요", cls: "pass", stamp: "통과" };
-  else if (ratio >= 0.6) verdict = { label: "조건부 후보 — 미확인 항목을 확인해 보세요", cls: "warn", stamp: "보류" };
-  else if (ratio >= 0.4) verdict = { label: "우선순위 낮음 — 한 번 더 생각해 보세요", cls: "warn", stamp: "보류" };
-  else verdict = { label: "판단 유보 — 인기와 별개로 안 맞아요", cls: "warn", stamp: "보류" };
+  else if (maxSum < 30) verdict = { label: "확인 필요 — 정보가 부족해 판정할 수 없어요", cls: "warn", stamp: "확인 필요" };
+  else if (maxSum < 50) verdict = { label: "부분 검수 — 일부 조건만 확인됐어요 (잠정 판정)", cls: "warn", stamp: "부분 검수" };
+  else if (ratio >= 0.8) verdict = { label: "통과 — 확인 가능한 조건에서 중대한 충돌이 없어요", cls: "pass", stamp: "통과" };
+  else verdict = { label: "부분 검수 — 미확인 항목을 확인하면 판정이 완성돼요", cls: "warn", stamp: "부분 검수" };
 
-  return { ...candidate, parts, earnedSum, maxSum, unconfirmed, ratio, hardFail, verdict };
+  const nextActions = [];
+  for (const part of parts) {
+    if (part.earned != null) continue;
+    if (part.label === "예산") nextActions.push(`${input.budget.toLocaleString()}원 이하 제품이면 검토 가능 — 실제 판매 가격 확인 필요`);
+    else if (part.label === "공간") nextActions.push("상품 크기 확인 필요");
+    else if (part.label === "취향") nextActions.push("취향 적합성 확인 필요");
+    else if (part.label === "목적") nextActions.push("선물 목적과의 적합성 확인 필요");
+    else if (part.label === "중복") nextActions.push("이미 갖고 있는 물건인지 확인 필요");
+  }
+  return { ...candidate, parts, earnedSum, maxSum, unconfirmedMax: 100 - maxSum,
+    unconfirmed, nextActions, ratio, hardFail, verdict };
 }
 
 function buildGiftResult(data, input, mention) {
   const items = data.candidates.map((c) => validateGift(c, input));
   // 개인 판정 순위는 같은 카테고리·측정 주차 안에서만 매긴다.
   // 탈락은 제외하고, 평가 가능 배점 30 이상이면 잠정 순위를 매긴다.
-  // 단 판정 자체는 평가 가능 배점 50 미만이면 "판단 유보"(보류)로 남는다.
+  // 단 판정 자체는 평가 가능 배점 50 미만이면 "부분 검수/확인 필요"로 남는다.
   const eligible = items.filter((i) => !i.hardFail && i.maxSum >= 30)
     .sort((a, b) => (b.ratio - a.ratio) || ((a.rank ?? 999) - (b.rank ?? 999)));
   eligible.forEach((item, idx) => { item.personalRank = idx + 1; });
@@ -264,7 +276,8 @@ function buildGiftResult(data, input, mention) {
     total: items.length,
     fail: items.filter((i) => i.verdict.stamp === "탈락").length,
     pass: items.filter((i) => i.verdict.stamp === "통과").length,
-    hold: items.filter((i) => i.verdict.stamp === "보류").length,
+    partial: items.filter((i) => i.verdict.stamp === "부분 검수").length,
+    needCheck: items.filter((i) => i.verdict.stamp === "확인 필요").length,
   };
   const mine = input.myCandidate
     ? { ...validateGift(input.myCandidate, input), mention }
@@ -315,8 +328,15 @@ async function shareGiftResult(result) {
 }
 
 function scoreText(item) {
-  const base = `${item.earnedSum} / ${item.maxSum}점 (평가 가능한 항목 기준)`;
-  return item.unconfirmed.length ? `${base} · 미확인: ${item.unconfirmed.join(", ")}` : base;
+  const base = `평가 가능 ${item.maxSum}점 중 ${item.earnedSum}점`;
+  return item.unconfirmed.length
+    ? `${base} · 미확인 ${item.unconfirmedMax}점 (${item.unconfirmed.join(", ")})`
+    : base;
+}
+
+function nextActionsHtml(item) {
+  if (!item.nextActions?.length || item.hardFail) return "";
+  return `<p class="mention">다음 확인 사항: ${item.nextActions.map(escapeHtml).join(" · ")}</p>`;
 }
 
 function partsList(item) {
@@ -347,34 +367,34 @@ function renderResults(result) {
   // 검수 통계 (상호 배타 집계)
   const st = result.stats;
   html += `<article class="result stats"><h2>검수 통계</h2>` +
-    `<p>AI 추천 후보 ${st.total}개 중 통과 ${st.pass}개 · 보류 ${st.hold}개 · 탈락 ${st.fail}개</p>` +
-    `<p class="mention">보류는 가격·크기 등 확인되지 않은 정보가 있어 판정을 미룬 후보예요. 없는 정보는 지어내지 않습니다.</p></article>`;
+    `<p>AI 추천 브랜드 후보 ${st.total}개 중 통과 ${st.pass}개 · 부분 검수 ${st.partial}개 · 확인 필요 ${st.needCheck}개 · 탈락 ${st.fail}개</p>` +
+    `<p class="mention">AI 후보는 브랜드 단위라 가격·크기 정보가 없습니다. 부분 검수·확인 필요는 없는 정보를 지어내지 않고, 확인 가능한 근거만으로 잠정 판정한 후보예요.</p></article>`;
 
   // 순위 역전: 같은 카테고리·주차 안에서만 비교, 실제로 다를 때만 문구 표시
   if (result.aiTop && top) {
     const reversed = result.aiTop.name !== top.name;
     html += `<article class="result reversal"><h2>AI 순위 vs 개인 판정 순위</h2>` +
-      `<p>AI 추천 1위: <strong>${escapeHtml(result.aiTop.name)}</strong> (지난주 ${result.aiTop.previousRank == null ? "신규" : `${escapeHtml(result.aiTop.previousRank)}위`})${brandLink(result.aiTop)}</p>` +
+      `<p>AI 추천 브랜드 1위: <strong>${escapeHtml(result.aiTop.name)}</strong> (브랜드) (지난주 ${result.aiTop.previousRank == null ? "신규" : `${escapeHtml(result.aiTop.previousRank)}위`})${brandLink(result.aiTop)}</p>` +
       `<p>개인 판정 1위: <strong>${escapeHtml(top.name)}</strong> (AI 추천 ${escapeHtml(top.rank ?? "-")}위)${brandLink(top)}</p>` +
       (reversed
         ? `<p class="verdict warn">AI가 가장 많이 추천한 선물과 당신에게 가장 적합한 선물은 달랐습니다.</p>`
         : `<p class="mention">이번 조건에서는 AI 추천 1위와 개인 판정 1위가 같아요.</p>`) +
-      (top.verdict.stamp === "보류"
+      (top.verdict.stamp !== "통과"
         ? `<p class="mention">개인 판정 순위는 평가 가능한 항목 기준의 잠정 순위예요. 가격·크기 같은 미확인 정보가 확인되면 순위가 달라질 수 있어요.</p>` : "") +
       `</article>`;
   } else if (result.aiTop && !top) {
     html += `<article class="result reversal"><h2>AI 순위 vs 개인 판정 순위</h2>` +
-      `<p>AI 추천 1위: <strong>${escapeHtml(result.aiTop.name)}</strong>${brandLink(result.aiTop)}</p>` +
+      `<p>AI 추천 브랜드 1위: <strong>${escapeHtml(result.aiTop.name)}</strong> (브랜드)${brandLink(result.aiTop)}</p>` +
       `<p class="mention">평가 가능한 정보가 부족해 개인 판정 1위는 아직 정하지 않았어요(판단 유보). 취향·보유 목록 같은 조건을 더 입력하면 판정이 구체화됩니다.</p></article>`;
   }
 
   if (top) {
     html += `<article class="result highlight"><h2>가장 적합한 AI 추천 후보 ${stampHtml(top)}</h2>` +
-      `<p class="name">${escapeHtml(top.name)} <span class="rank">AI 추천 ${escapeHtml(top.rank ?? "-")}위 · 지난주 ${top.previousRank == null ? "신규" : `${escapeHtml(top.previousRank)}위`}${brandLink(top)}</span></p>` +
+      `<p class="name">${escapeHtml(top.name)} <span class="rank">브랜드 · AI 추천 ${escapeHtml(top.rank ?? "-")}위 · 지난주 ${top.previousRank == null ? "신규" : `${escapeHtml(top.previousRank)}위`}${brandLink(top)}</span></p>` +
       `<p class="verdict ${top.verdict.cls}">${escapeHtml(top.verdict.label)} · ${escapeHtml(scoreText(top))}</p>` +
-      partsList(top) +
+      nextActionsHtml(top) + partsList(top) +
       (top.price == null
-        ? `<div class="quickfill"><label>이 후보의 가격을 아시면 넣어 보세요. 판정이 바로 완성됩니다.
+        ? `<div class="quickfill"><label>이 브랜드 제품의 실제 가격을 아시면 넣어 보세요 (사용자 입력값으로 표시되며, 가격 항목만 재평가됩니다. 다른 미확인 항목은 그대로 남습니다).
              <input type="number" min="0" step="1000" id="quickPrice" placeholder="가격 (원)"></label>
              <button type="button" id="quickPriceBtn" data-name="${escapeHtml(top.name)}">가격 넣고 검수 완성</button></div>`
         : "") +
@@ -391,14 +411,14 @@ function renderResults(result) {
       `<p class="name">${escapeHtml(m.name)}</p>` +
       `<p class="verdict ${m.verdict.cls}">${escapeHtml(m.verdict.label)} · ${escapeHtml(scoreText(m))}</p>` +
       (m.mention ? `<p class="mention">${escapeHtml(m.mention.note)}</p>` : "") +
-      partsList(m) + `</article>`;
+      nextActionsHtml(m) + partsList(m) + `</article>`;
   }
 
   html += `<h2 class="step list-title">AI 추천 후보 전체 검수 (개인 판정 순위 · AI 순위와 별개)</h2>` +
     result.items.map((c) =>
-      `<article class="result"><h2>${escapeHtml(c.name)} ${stampHtml(c)} <span class="rank">${c.personalRank ? `개인 판정 ${c.personalRank}위 · ` : ""}AI 추천 ${escapeHtml(c.rank ?? "-")}위${c.previousRank == null ? " · 신규" : ` · 지난주 ${escapeHtml(c.previousRank)}위`}${brandLink(c)}</span></h2>` +
+      `<article class="result"><h2>${escapeHtml(c.name)} ${stampHtml(c)} <span class="rank">브랜드 · ${c.personalRank ? `개인 판정 ${c.personalRank}위 · ` : ""}AI 추천 ${escapeHtml(c.rank ?? "-")}위${c.previousRank == null ? " · 신규" : ` · 지난주 ${escapeHtml(c.previousRank)}위`}${brandLink(c)}</span></h2>` +
       `<p class="verdict ${c.verdict.cls}">${escapeHtml(c.verdict.label)} · ${escapeHtml(scoreText(c))}</p>` +
-      partsList(c) + `</article>`).join("");
+      nextActionsHtml(c) + partsList(c) + `</article>`).join("");
 
   box.innerHTML = html;
   document.getElementById("share").disabled = !result.items.length;
@@ -484,7 +504,7 @@ document.getElementById("results").addEventListener("click", (event) => {
   if (!(price > 0)) return;
   const target = lastRankings.candidates.find((c) => c.name === event.target.dataset.name);
   if (!target) return;
-  target.price = price; // 사용자가 직접 확인한 가격만 반영한다
+  target.price = price; target.priceSource = "user"; // 사용자 입력값으로 표시, 가격 항목만 재평가
   runCheck(false);
 });
 document.getElementById("check").addEventListener("click", () => runCheck(true));
