@@ -360,6 +360,52 @@ function buildCrossCheck(mine, ai) {
   return { mine, ai, rows, mineWins, aiWins, uncertainty, conclusion, reason };
 }
 
+
+/* 최종 개선: 구매 전 불일치 탐지 — GenRank 신호와 개인 조건을 분리해 본다.
+   브랜드 순위가 낮다는 이유만으로 부정 판정하지 않는다. */
+function buildMismatches(item, input) {
+  const out = [];
+  if (item.source === "ai" && item.rank != null && item.rank <= 3 &&
+      (item.hardFail || item.suitability.state === "부적합" || item.suitability.state === "판단 불가")) {
+    out.push({ type: "AI 신호와 개인 조건 불일치",
+      note: `AI 추천 ${item.rank}위 브랜드지만, ${input.recipient || "받는 사람"}의 조건에서는 ${item.hardFail || "적합성이 확정되지 않았어요"}. AI가 많이 추천하는 선물과 이 사람에게 맞는 선물은 다를 수 있어요.` });
+  }
+  if (item.source === "ai") {
+    out.push({ type: "브랜드와 상품 불일치",
+      note: "GenRank 데이터는 브랜드 단위예요. 실제 상품명·구성·용량이 확인되기 전에는 상품 적합성을 확정하지 않아요." });
+  }
+  if (item.priceState.state === "예산 초과") {
+    out.push({ type: "예산 불일치", note: item.priceState.note });
+  }
+  if (item.unconfirmed.length) {
+    out.push({ type: "정보 불충분",
+      note: `미확인 항목: ${item.unconfirmed.join(", ")}. 확인 전에는 최종 구매 결정을 보류하세요.` });
+  }
+  return out;
+}
+
+/* 구매 전 검수표: 판정 뒤 다음 행동까지 연결한다. */
+function buildPurchaseChecklist(result) {
+  const target = result.personalTop ?? result.aiTop;
+  if (!target) return null;
+  const input = result.input;
+  const items = [
+    { label: "GenRank 브랜드 데이터 확인", state: target.rank != null ? "확인" : "미확인",
+      note: target.rank != null ? `AI 추천 ${target.rank}위${target.previousRank == null ? " · 신규" : ` · 지난주 ${target.previousRank}위`}${result.measuredAt ? ` · 측정 주차 ${result.measuredAt}` : ""} · 출처 GenRank.com` : "순위 정보 없음" },
+    { label: "수령인과 선물 목적", state: target.suitability.state === "적합" ? "적합" : target.suitability.state,
+      note: `${input.recipient} · ${input.purpose} 조건 기준 적합성 ${target.suitability.score == null ? "판단 불가" : target.suitability.score + "/100"}` },
+    { label: "현재 판매가격", state: target.priceState.state, note: target.priceState.note },
+    { label: "상품 실제 특징", state: target.source === "ai" ? "미확인" : "사용자 입력",
+      note: target.source === "ai" ? "브랜드 데이터만 확인됨 — 상품 구성·용량 확인 필요" : "직접 입력한 후보 정보 기준" },
+  ];
+  const actions = [];
+  if (target.priceState.state === "가격 미확인") actions.push(`공식 판매처에서 현재 가격이 ${input.budget.toLocaleString()}원 이하인지 확인`);
+  actions.push("상품 구성·용량과 교환·환불 조건 확인");
+  if (target.unconfirmed.includes("중복")) actions.push("이미 갖고 있는 물건인지 확인");
+  actions.push("다른 후보를 STEP 02에 넣어 교차검수");
+  return { target, items, actions, mismatches: buildMismatches(target, input) };
+}
+
 function buildGiftResult(data, input, mention) {
   const items = data.candidates.map((c) => validateGift(c, input));
   // 개인 판정 순위는 같은 카테고리·측정 주차 안에서만 매긴다.
@@ -386,7 +432,8 @@ function buildGiftResult(data, input, mention) {
     : null;
   // 교차검수 상대는 개인 판정 1위(없으면 AI 추천 1위)로 고정해 명시한다.
   const crossCheck = mine ? buildCrossCheck(mine, personalTop ?? aiTop) : null;
-  return { category: data.category, items, mine, stats, aiTop, personalTop, crossCheck,
+  const partial = { category: data.category, items, mine, stats, aiTop, personalTop, crossCheck, fetchedAt: data.fetchedAt, measuredAt: data.measuredAt, input };
+  return { ...partial, checklist: buildPurchaseChecklist(partial), category: data.category, items, mine, stats, aiTop, personalTop, crossCheck,
     fetchedAt: data.fetchedAt, measuredAt: data.measuredAt, input };
 }
 
@@ -518,6 +565,27 @@ function crossCheckHtml(result) {
     `</article>`;
 }
 
+
+function checklistHtml(result) {
+  const cl = result.checklist;
+  if (!cl) return "";
+  const t = cl.target;
+  const rows = cl.items.map((i) =>
+    `<li><strong>${escapeHtml(i.label)}</strong> — <span class="${i.state === "확인" || i.state === "적합" || i.state === "예산 적합" ? "pass" : i.state === "예산 초과" ? "fail" : "warn"}">${escapeHtml(i.state)}</span><br><span class="basis">${escapeHtml(i.note)}</span></li>`).join("");
+  const mism = cl.mismatches.length
+    ? `<p class="ev-title">구매 전 불일치 탐지</p><ul class="reasons">${cl.mismatches.map((m) => `<li><strong>${escapeHtml(m.type)}</strong> — ${escapeHtml(m.note)}</li>`).join("")}</ul>` : "";
+  const acts = cl.actions.map((a, i) =>
+    `<li><label class="check-item"><input type="checkbox" id="act-${i}"> ${escapeHtml(a)}</label></li>`).join("");
+  return `<article class="result checklist"><h2>달빛 구매 전 검수표 — ${escapeHtml(t.name)} ${stampHtml(t)}</h2>` +
+    `<p class="mention">AI 추천 신호(GenRank 실데이터)와 개인 구매 조건을 결합한 최종 검수표예요. ` +
+    `${result.measuredAt ? `측정 주차 ${escapeHtml(result.measuredAt)} · ` : ""}` +
+    `<a href="https://www.genrank.com/ko-kr/c/${encodeURIComponent(result.category.key)}" target="_blank" rel="noopener">GenRank 카테고리 원본</a>${brandLink(t)} · 출처: GenRank.com</p>` +
+    `<ul class="reasons">${rows}</ul>${mism}` +
+    `<p class="ev-title">구매 전 확인할 사항 (다음 행동)</p><ul class="reasons actions">${acts}</ul>` +
+    `<div class="next-actions"><button type="button" id="copyChecklist">검수표 복사</button>` +
+    `<button type="button" id="addCandidate">다른 후보 교차검수</button></div></article>`;
+}
+
 function renderResults(result) {
   const box = document.getElementById("results");
   const top = result.personalTop;
@@ -551,6 +619,7 @@ function renderResults(result) {
       `<p class="mention">평가 가능한 정보가 부족해 개인 판정 1위는 아직 정하지 않았어요(판단 유보). 취향·보유 목록 같은 조건을 더 입력하면 판정이 구체화됩니다.</p></article>`;
   }
 
+  html += checklistHtml(result);
   html += crossCheckHtml(result);
 
   if (top) {
@@ -663,7 +732,21 @@ for (const btn of document.querySelectorAll("[data-preset]")) {
     document.getElementById("status").scrollIntoView({ behavior: "smooth" });
   });
 }
-document.getElementById("results").addEventListener("click", (event) => {
+document.getElementById("results").addEventListener("click", async (event) => {
+  if (event.target.id === "addCandidate") {
+    const el = document.getElementById("myCandidate");
+    el.scrollIntoView({ behavior: "smooth" }); el.focus(); return;
+  }
+  if (event.target.id === "copyChecklist" && lastResult?.checklist) {
+    const cl = lastResult.checklist;
+    const text = ["달빛 구매 전 검수표 — " + cl.target.name,
+      ...cl.items.map((i) => `- ${i.label}: ${i.state} (${i.note})`),
+      "구매 전 확인:", ...cl.actions.map((a) => `- ${a}`),
+      "출처: GenRank.com" + (lastResult.measuredAt ? ` · 측정 주차 ${lastResult.measuredAt}` : "")].join("\n");
+    try { await navigator.clipboard.writeText(text); event.target.textContent = "복사됐어요"; }
+    catch { event.target.textContent = "복사 실패 — 길게 눌러 복사해 주세요"; }
+    return;
+  }
   if (event.target.id !== "quickPriceBtn" || !lastRankings) return;
   const price = Number(document.getElementById("quickPrice").value);
   if (!(price > 0)) return;
@@ -686,5 +769,5 @@ try {
 } catch { /* 무시 */ }
 }
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { validateGift, buildGiftResult, buildCrossCheck, splitKeywords };
+  module.exports = { validateGift, buildGiftResult, buildCrossCheck, buildMismatches, buildPurchaseChecklist, splitKeywords };
 }

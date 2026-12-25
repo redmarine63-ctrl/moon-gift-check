@@ -1,7 +1,7 @@
 "use strict";
 /* 점수 엔진 테스트: node tests/engine.test.js */
 const assert = require("node:assert");
-const { validateGift, buildGiftResult, buildCrossCheck } = require("../app.js");
+const { validateGift, buildGiftResult, buildCrossCheck, buildMismatches, buildPurchaseChecklist } = require("../app.js");
 
 const baseInput = {
   recipient: "아버지", relation: "부모님", budget: 50000, purpose: "등산 생신",
@@ -219,5 +219,29 @@ check("결과에 교차검수 포함", () => {
   assert.strictEqual(res.crossCheck.ai.name, "코베아");
   assert.ok(res.crossCheck.conclusion.includes("AI 추천을 우선"));
   assert.strictEqual(res.crossCheck.ai.priceState.state, "가격 미확인");
+});
+
+// 20. 불일치 탐지: AI 1위라도 개인 조건 충돌이면 탐지, 브랜드/상품 분리
+check("구매 전 불일치 탐지", () => {
+  const ai = validateGift({ name: "향수 브랜드", rank: 1, price: null, size: null, tags: [], source: "ai" }, baseInput);
+  const ms = buildMismatches(ai, baseInput);
+  assert.ok(ms.some((m) => m.type === "AI 신호와 개인 조건 불일치"));
+  assert.ok(ms.some((m) => m.type === "브랜드와 상품 불일치"));
+  assert.ok(ms.some((m) => m.type === "정보 불충분"));
+});
+// 21. 구매 전 검수표: GenRank 신호·가격·다음 행동 포함
+check("구매 전 검수표 생성", () => {
+  const snap = require("../snapshot-2026-12-20.json");
+  const input = { recipient: "부모님", relation: "부모님", budget: 50000, purpose: "생신",
+    categoryQuery: "등산", taste: ["등산"], avoid: ["향수"], owned: ["텀블러"], space: "보통", myCandidate: null };
+  const data = { category: { key: snap.category.key, name: snap.category.name_ko },
+    candidates: snap.rankings.map((r) => ({ name: r.name, rank: r.rank, previousRank: r.previous_rank,
+      slug: r.slug, price: null, size: null, tags: [snap.category.name_ko], source: "ai" })),
+    measuredAt: snap.week_start, fetchedAt: "test" };
+  const res = buildGiftResult(data, input, null);
+  assert.ok(res.checklist);
+  assert.ok(res.checklist.items[0].note.includes("GenRank"));
+  assert.ok(res.checklist.actions.some((a) => a.includes("공식 판매처")));
+  assert.ok(res.checklist.actions.some((a) => a.includes("교차검수")));
 });
 console.log(`추가 테스트 포함 전부 통과: ${passed}개`);
