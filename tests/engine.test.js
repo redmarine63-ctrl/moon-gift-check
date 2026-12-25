@@ -1,7 +1,7 @@
 "use strict";
 /* 점수 엔진 테스트: node tests/engine.test.js */
 const assert = require("node:assert");
-const { validateGift, buildGiftResult } = require("../app.js");
+const { validateGift, buildGiftResult, buildCrossCheck } = require("../app.js");
 
 const baseInput = {
   recipient: "아버지", relation: "부모님", budget: 50000, purpose: "등산 생신",
@@ -146,5 +146,78 @@ check("아빠 프리셋 10개 결과·GPS 탈락", () => {
   assert.strictEqual(res.personalTop.verdict.stamp, "부분 검수");
   assert.strictEqual(res.mine.verdict.stamp, "탈락");
   assert.ok(res.items.every((i) => i.verdict.stamp !== "통과")); // 가격 없어 통과 없음
+});
+
+// --- P1: 교차검수 + 증거 기반 리포트 ---
+// 14. 적합성/신뢰도 분리 + 가격 미확인 분리 (가격 없어도 적합성 계산, 탈락 아님)
+check("적합성·신뢰도 분리, 가격 미확인 분리", () => {
+  const r = validateGift({ name: "등산 배낭", price: null, size: "작음", tags: [], source: "ai" }, baseInput);
+  assert.strictEqual(r.priceState.state, "가격 미확인");
+  assert.strictEqual(r.suitability.score, 100); // 취향30+목적25+중복15+공간10 전부 충족
+  assert.strictEqual(r.suitability.state, "적합");
+  // 신뢰도: 확인(중복15+공간10) + 추론 절반(취향15+목적12.5) = 52.5 → 53
+  assert.strictEqual(r.confidence.score, 53);
+  assert.strictEqual(r.confidence.state, "일부 부족");
+  assert.strictEqual(r.twoAxis, "조건부 통과 (잠정)");
+  assert.ok(r.evidence.unconfirmed.some((t) => t.startsWith("예산")));
+  assert.ok(r.evidence.confirmed.some((t) => t.startsWith("중복")));
+  assert.ok(r.evidence.inferred.some((t) => t.startsWith("취향")));
+  assert.ok(r.evidence.source.includes("GenRank"));
+});
+// 15. 가격 초과는 가격 축 탈락이지만 적합성 점수와 분리
+check("예산 초과 시 가격 축 분리", () => {
+  const r = validateGift({ name: "등산 배낭", price: 89000, size: "작음", tags: [], source: "user" }, baseInput);
+  assert.strictEqual(r.priceState.state, "예산 초과");
+  assert.strictEqual(r.suitability.score, 100);
+  assert.strictEqual(r.verdict.stamp, "탈락");
+  assert.ok(r.evidence.conflicts.length === 1);
+});
+// 16. 정보 부족 → 적합성 판단 불가, 신뢰도 부족, 판정 보류
+check("정보 부족 → 판단 불가·판정 보류", () => {
+  const r = validateGift({ name: "코베아", price: null, size: null, tags: [], source: "ai" },
+    { ...baseInput, taste: [], owned: [], purpose: "생신" });
+  assert.strictEqual(r.suitability.score, null);
+  assert.strictEqual(r.suitability.state, "판단 불가");
+  assert.strictEqual(r.confidence.state, "부족");
+  assert.strictEqual(r.twoAxis, "판정 보류");
+});
+// 17. 교차검수: 동일 기준 비교, 미확인은 비교 불가(0점 아님), 가격 분리
+check("교차검수 비교·미확인 비교 불가", () => {
+  const mine = validateGift({ name: "등산 배낭", price: 30000, size: "작음", tags: [], source: "user" }, baseInput);
+  const ai = validateGift({ name: "코베아", price: null, size: null, tags: ["캠핑 및 등산 장비"], source: "ai" },
+    { ...baseInput, purpose: "생신" });
+  const cc = buildCrossCheck(mine, ai);
+  const budgetRow = cc.rows.find((r) => r.label === "예산");
+  assert.strictEqual(budgetRow.winner, "비교 불가"); // AI 가격 미확인 → 0점 처리 안 함
+  assert.ok(cc.uncertainty.some((u) => u.includes("AI 추천 예산")));
+  assert.ok(cc.conclusion.length > 0 && cc.reason.length > 0);
+});
+// 18. 교차검수: 한쪽 탈락이면 상대 우선, 증거 부족이면 판단 보류
+check("교차검수 결론 규칙", () => {
+  const mineFail = validateGift({ name: "경량 등산용 GPS 기기", price: 89000, size: null, tags: [], source: "user" }, baseInput);
+  const aiOk = validateGift({ name: "등산 배낭", price: 30000, size: "작음", tags: [], source: "ai" }, baseInput);
+  assert.ok(buildCrossCheck(mineFail, aiOk).conclusion.includes("AI 추천을 우선"));
+  const sparse = { ...baseInput, taste: [], owned: [], purpose: "생신" };
+  const a = validateGift({ name: "코베아", price: null, size: null, tags: [], source: "user" }, sparse);
+  const b = validateGift({ name: "노스페이스", price: null, size: null, tags: [], source: "ai" }, sparse);
+  assert.ok(buildCrossCheck(a, b).conclusion.includes("판단 보류"));
+  assert.strictEqual(buildCrossCheck(null, aiOk), null);
+});
+// 19. buildGiftResult에 crossCheck 포함 (아빠 프리셋: GPS 탈락 vs 코베아)
+check("결과에 교차검수 포함", () => {
+  const snap = require("../snapshot-2026-12-20.json");
+  const input = { recipient: "아버지", relation: "부모님", budget: 50000, purpose: "생신",
+    categoryQuery: "등산", taste: ["등산"], avoid: ["향수"], owned: ["텀블러"], space: "보통",
+    myCandidate: { name: "경량 등산용 GPS 기기", price: 89000, priceSource: "user", source: "user" } };
+  const data = { category: { key: snap.category.key, name: snap.category.name_ko },
+    candidates: snap.rankings.map((r) => ({ name: r.name, rank: r.rank,
+      previousRank: r.previous_rank, slug: r.slug, price: null, size: null,
+      tags: [snap.category.name_ko], source: "ai" })),
+    measuredAt: snap.week_start, fetchedAt: "test" };
+  const res = buildGiftResult(data, input, null);
+  assert.ok(res.crossCheck);
+  assert.strictEqual(res.crossCheck.ai.name, "코베아");
+  assert.ok(res.crossCheck.conclusion.includes("AI 추천을 우선"));
+  assert.strictEqual(res.crossCheck.ai.priceState.state, "가격 미확인");
 });
 console.log(`추가 테스트 포함 전부 통과: ${passed}개`);

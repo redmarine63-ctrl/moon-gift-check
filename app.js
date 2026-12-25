@@ -254,8 +254,110 @@ function validateGift(candidate, input) {
     else if (part.label === "목적") nextActions.push("선물 목적과의 적합성 확인 필요");
     else if (part.label === "중복") nextActions.push("이미 갖고 있는 물건인지 확인 필요");
   }
+  /* P1 증거 기반 리포트: 적합성 점수와 검증 신뢰도를 분리한다.
+     - 적합성: 가격(예산)을 뺀 취향·목적·중복·공간(80점 만점) 중
+       평가 가능한 항목만으로 100점 환산. 평가 가능 배점이 30 미만이면
+       점수를 만들지 않고 "판단 불가"로 둔다.
+     - 검증 신뢰도: 판단 근거의 확인 수준. 확인=배점 전부, 추론=배점
+       절반, 미확인=0으로 계산한 투명한 산식이며 적합성과 합치지 않는다.
+     - 가격 판정은 적합성과 별도 축(적합/초과/미확인)으로 분리한다.
+       가격이 없다는 이유로 상품 자체를 탈락시키지 않는다. */
+  const suitParts = parts.filter((p) => p.label !== "예산");
+  const suitEvaluable = suitParts.filter((p) => p.earned != null);
+  const suitEarned = suitEvaluable.reduce((s, p) => s + p.earned, 0);
+  const suitMax = suitEvaluable.reduce((s, p) => s + p.max, 0);
+  const nonPriceFail = parts.some((p) => p.label !== "예산" && p.earned === 0 &&
+    (p.label === "취향" || p.label === "중복" || p.label === "공간") &&
+    hardFail && p.note === hardFail);
+  const suitability = {
+    score: suitMax >= 30 ? Math.round((suitEarned / suitMax) * 100) : null,
+    earned: suitEarned, max: suitMax,
+    state: nonPriceFail ? "부적합"
+      : suitMax < 30 ? "판단 불가"
+      : suitEarned / suitMax >= 0.8 ? "적합" : "부분 적합",
+  };
+  const confidenceScore = Math.round(parts.reduce((s, p) =>
+    s + (p.basis === "확인" ? p.max : p.basis === "추론" ? p.max / 2 : 0), 0));
+  const confidence = {
+    score: confidenceScore,
+    state: confidenceScore >= 70 ? "충분" : confidenceScore >= 35 ? "일부 부족" : "부족",
+    formula: "확인 항목 배점 전부 + 추론 항목 배점 절반 (미확인 0)",
+  };
+  const priceState = candidate.price == null
+    ? { state: "가격 미확인", cls: "warn", note: "실제 판매 가격을 확인하기 전에는 예산 적합성을 확정할 수 없어요" }
+    : candidate.price > input.budget
+      ? { state: "예산 초과", cls: "fail", note: `${candidate.price.toLocaleString()}원이 예산 ${input.budget.toLocaleString()}원을 넘어요` }
+      : { state: "예산 적합", cls: "pass", note: `${candidate.price.toLocaleString()}원이 예산 ${input.budget.toLocaleString()}원 안에 들어와요` };
+  // 2축 판정: 적합성 × 검증 상태 (가격은 별도 축)
+  const twoAxis = hardFail ? "탈락 (조건 충돌)"
+    : suitability.state === "적합" && confidence.state === "충분" ? "통과"
+    : suitability.state === "적합" || suitability.state === "부분 적합" ? "조건부 통과 (잠정)"
+    : suitability.state === "부적합" ? "탈락 (부적합)" : "판정 보류";
+  const evidence = {
+    confirmed: parts.filter((p) => p.basis === "확인").map((p) => `${p.label}: ${p.note}`),
+    inferred: parts.filter((p) => p.basis === "추론").map((p) => `${p.label}: ${p.note}`),
+    unconfirmed: parts.filter((p) => p.basis === "미확인").map((p) => `${p.label}: ${p.note}`),
+    conflicts: hardFail ? [hardFail] : [],
+    source: candidate.source === "ai"
+      ? "GenRank.com 측정 데이터 (브랜드 단위 — 가격·크기 없음)"
+      : "사용자 직접 입력",
+  };
   return { ...candidate, parts, earnedSum, maxSum, unconfirmedMax: 100 - maxSum,
-    unconfirmed, nextActions, ratio, hardFail, verdict };
+    unconfirmed, nextActions, ratio, hardFail, verdict,
+    suitability, confidence, priceState, twoAxis, evidence };
+}
+
+/* P1 교차검수: 나의 선택과 AI 추천을 동일한 항목·배점으로 비교한다.
+   한쪽이라도 미확인인 항목은 0점 처리하지 않고 "비교 불가"로 둔다.
+   증거가 부족하면(적합성 평가 가능 배점·신뢰도 미달) 승패를 정하지
+   않고 판단 보류로 남긴다. 가격은 적합성과 분리해 따로 비교한다. */
+function buildCrossCheck(mine, ai) {
+  if (!mine || !ai) return null;
+  const rows = mine.parts.map((mp) => {
+    const ap = ai.parts.find((p) => p.label === mp.label);
+    let winner = "비교 불가";
+    if (mp.earned != null && ap.earned != null) {
+      const mr = mp.earned / mp.max, ar = ap.earned / ap.max;
+      winner = mr > ar ? "나의 선택" : ar > mr ? "AI 추천" : "동점";
+    }
+    return { label: mp.label, max: mp.max, mine: mp, ai: ap, winner };
+  });
+  const comparable = rows.filter((r) => r.winner !== "비교 불가" && r.label !== "예산");
+  const mineWins = comparable.filter((r) => r.winner === "나의 선택").length;
+  const aiWins = comparable.filter((r) => r.winner === "AI 추천").length;
+  const uncertainty = [...new Set([
+    ...mine.unconfirmed.map((u) => `나의 선택 ${u} 미확인`),
+    ...ai.unconfirmed.map((u) => `AI 추천 ${u} 미확인`),
+  ])];
+  let conclusion, reason;
+  if (mine.hardFail && ai.hardFail) {
+    conclusion = "둘 다 탈락 — 다른 후보를 검토하세요";
+    reason = `나의 선택: ${mine.hardFail} / AI 추천: ${ai.hardFail}`;
+  } else if (mine.hardFail) {
+    conclusion = "AI 추천을 우선 검토하세요";
+    reason = `나의 선택이 조건과 충돌해요: ${mine.hardFail}`;
+  } else if (ai.hardFail) {
+    conclusion = "나의 선택을 우선 검토하세요";
+    reason = `AI 추천이 조건과 충돌해요: ${ai.hardFail}`;
+  } else if (mine.suitability.score == null || ai.suitability.score == null ||
+             mine.confidence.score < 35 || ai.confidence.score < 35) {
+    conclusion = "판단 보류 — 증거가 부족해 승패를 정하지 않아요";
+    reason = "한쪽 이상의 적합성 평가 가능 정보나 검증 신뢰도가 부족해요. 미확인 항목을 확인하면 비교가 완성됩니다.";
+  } else if (Math.abs(mine.suitability.score - ai.suitability.score) < 10) {
+    conclusion = "두 선택의 적합성이 비슷해요";
+    reason = `적합성 나의 선택 ${mine.suitability.score}점 · AI 추천 ${ai.suitability.score}점 (가격 판정은 별도 확인)`;
+  } else if (mine.suitability.score > ai.suitability.score) {
+    conclusion = "나의 선택 우세";
+    reason = `같은 기준 적합성 나의 선택 ${mine.suitability.score}점 · AI 추천 ${ai.suitability.score}점`;
+  } else {
+    conclusion = "AI 추천 우세";
+    reason = `같은 기준 적합성 AI 추천 ${ai.suitability.score}점 · 나의 선택 ${mine.suitability.score}점`;
+  }
+  if (!mine.hardFail && !ai.hardFail &&
+      (mine.priceState.state === "가격 미확인" || ai.priceState.state === "가격 미확인")) {
+    reason += " 다만 가격 미확인 후보가 있어 최종 구매 결정은 가격 확인 뒤에 하세요.";
+  }
+  return { mine, ai, rows, mineWins, aiWins, uncertainty, conclusion, reason };
 }
 
 function buildGiftResult(data, input, mention) {
@@ -282,7 +384,9 @@ function buildGiftResult(data, input, mention) {
   const mine = input.myCandidate
     ? { ...validateGift(input.myCandidate, input), mention }
     : null;
-  return { category: data.category, items, mine, stats, aiTop, personalTop,
+  // 교차검수 상대는 개인 판정 1위(없으면 AI 추천 1위)로 고정해 명시한다.
+  const crossCheck = mine ? buildCrossCheck(mine, personalTop ?? aiTop) : null;
+  return { category: data.category, items, mine, stats, aiTop, personalTop, crossCheck,
     fetchedAt: data.fetchedAt, measuredAt: data.measuredAt, input };
 }
 
@@ -355,6 +459,65 @@ function stampHtml(item) {
   return `<span class="stamp ${item.verdict.cls}">${escapeHtml(item.verdict.stamp)}</span>`;
 }
 
+/* 증거 기반 검수 리포트: 적합성 점수와 검증 신뢰도를 분리해 보여주고,
+   확인/추론/미확인/충돌과 출처를 나눠 표시한다. 가격은 별도 축. */
+function evidenceHtml(item, open) {
+  const ev = item.evidence;
+  const list = (title, arr) => arr.length
+    ? `<p class="ev-title">${title}</p><ul class="reasons">${arr.map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>` : "";
+  const suit = item.suitability.score == null
+    ? `판단 불가 (평가 가능 ${item.suitability.max}/80점)`
+    : `${item.suitability.score}/100 · ${item.suitability.state} (평가 가능 ${item.suitability.max}/80점 중 ${item.suitability.earned}점)`;
+  return `<details class="evidence"${open ? " open" : ""}><summary>증거 기반 검수 리포트</summary>` +
+    `<div class="score-grid">` +
+    `<div><span class="score-label">적합성 점수 (가격 제외)</span><strong>${escapeHtml(suit)}</strong></div>` +
+    `<div><span class="score-label">검증 신뢰도</span><strong>${item.confidence.score}/100 · ${escapeHtml(item.confidence.state)}</strong>` +
+    `<span class="basis">${escapeHtml(item.confidence.formula)}</span></div>` +
+    `<div><span class="score-label">가격 판정 (별도 축)</span><strong class="${item.priceState.cls}">${escapeHtml(item.priceState.state)}</strong>` +
+    `<span class="basis">${escapeHtml(item.priceState.note)}</span></div>` +
+    `<div><span class="score-label">2축 판정 (적합성 × 검증 상태)</span><strong>${escapeHtml(item.twoAxis)}</strong></div>` +
+    `</div>` +
+    list("확인된 정보", ev.confirmed) + list("추론한 정보 (이름·카테고리 키워드)", ev.inferred) +
+    list("확인되지 않은 정보", ev.unconfirmed) + list("조건과 충돌하는 정보", ev.conflicts) +
+    `<p class="mention">데이터 출처: ${escapeHtml(ev.source)}</p></details>`;
+}
+
+function crossCheckHtml(result) {
+  const cc = result.crossCheck;
+  if (!cc) {
+    return `<article class="result cross"><h2>교차검수 비교</h2>` +
+      `<p class="mention">STEP 02에 나의 후보를 입력하면, AI 추천과 동일한 항목·배점으로 나란히 비교해 드려요. ` +
+      `미확인 항목은 0점 처리하지 않고 비교 불가로 분리합니다.</p></article>`;
+  }
+  const cell = (p) => p.earned == null
+    ? `<span class="warn">미확인</span>`
+    : `${p.earned}/${p.max} <span class="basis">[${escapeHtml(p.basis)}]</span>`;
+  const rows = cc.rows.map((r) =>
+    `<tr><th scope="row">${escapeHtml(r.label)}${r.label === "예산" ? " (가격·별도 축)" : ""}</th>` +
+    `<td class="${r.winner === "나의 선택" ? "win" : ""}">${cell(r.mine)}</td>` +
+    `<td class="${r.winner === "AI 추천" ? "win" : ""}">${cell(r.ai)}</td>` +
+    `<td>${escapeHtml(r.winner)}</td></tr>`).join("");
+  const suitCell = (item) => item.suitability.score == null ? "판단 불가" : `${item.suitability.score}/100`;
+  return `<article class="result cross"><h2>교차검수 비교 — 나의 선택 vs AI 추천</h2>` +
+    `<p class="mention">동일한 항목·배점으로 비교합니다. AI 쪽은 개인 판정 1위(없으면 AI 추천 1위) 후보예요. ` +
+    `미확인 항목은 0점이 아니라 비교 불가로 분리하고, 증거가 부족하면 승패를 정하지 않습니다.</p>` +
+    `<div class="table-wrap"><table class="cross-table"><thead><tr><th scope="col">비교 항목</th>` +
+    `<th scope="col">나의 선택<br>${escapeHtml(cc.mine.name)}</th>` +
+    `<th scope="col">AI 추천<br>${escapeHtml(cc.ai.name)}${cc.ai.rank ? ` (${escapeHtml(cc.ai.rank)}위)` : ""}</th>` +
+    `<th scope="col">우세</th></tr></thead><tbody>${rows}` +
+    `<tr><th scope="row">적합성 점수 (가격 제외)</th><td>${suitCell(cc.mine)}</td><td>${suitCell(cc.ai)}</td><td>—</td></tr>` +
+    `<tr><th scope="row">검증 신뢰도</th><td>${cc.mine.confidence.score}/100 · ${escapeHtml(cc.mine.confidence.state)}</td>` +
+    `<td>${cc.ai.confidence.score}/100 · ${escapeHtml(cc.ai.confidence.state)}</td><td>—</td></tr>` +
+    `<tr><th scope="row">가격 판정</th><td class="${cc.mine.priceState.cls}">${escapeHtml(cc.mine.priceState.state)}</td>` +
+    `<td class="${cc.ai.priceState.cls}">${escapeHtml(cc.ai.priceState.state)}</td><td>별도 축</td></tr>` +
+    `</tbody></table></div>` +
+    `<p class="verdict">교차검수 결론: ${escapeHtml(cc.conclusion)}</p>` +
+    `<p class="mention">${escapeHtml(cc.reason)}</p>` +
+    (cc.uncertainty.length
+      ? `<p class="mention">남은 불확실성: ${cc.uncertainty.map(escapeHtml).join(" · ")}</p>` : "") +
+    `</article>`;
+}
+
 function renderResults(result) {
   const box = document.getElementById("results");
   const top = result.personalTop;
@@ -388,11 +551,13 @@ function renderResults(result) {
       `<p class="mention">평가 가능한 정보가 부족해 개인 판정 1위는 아직 정하지 않았어요(판단 유보). 취향·보유 목록 같은 조건을 더 입력하면 판정이 구체화됩니다.</p></article>`;
   }
 
+  html += crossCheckHtml(result);
+
   if (top) {
     html += `<article class="result highlight"><h2>가장 적합한 AI 추천 후보 ${stampHtml(top)}</h2>` +
       `<p class="name">${escapeHtml(top.name)} <span class="rank">브랜드 · AI 추천 ${escapeHtml(top.rank ?? "-")}위 · 지난주 ${top.previousRank == null ? "신규" : `${escapeHtml(top.previousRank)}위`}${brandLink(top)}</span></p>` +
       `<p class="verdict ${top.verdict.cls}">${escapeHtml(top.verdict.label)} · ${escapeHtml(scoreText(top))}</p>` +
-      nextActionsHtml(top) + partsList(top) +
+      nextActionsHtml(top) + evidenceHtml(top, true) + partsList(top) +
       (top.price == null
         ? `<div class="quickfill"><label>이 브랜드 제품의 실제 가격을 아시면 넣어 보세요 (사용자 입력값으로 표시되며, 가격 항목만 재평가됩니다. 다른 미확인 항목은 그대로 남습니다).
              <input type="number" min="0" step="1000" id="quickPrice" placeholder="가격 (원)"></label>
@@ -411,14 +576,14 @@ function renderResults(result) {
       `<p class="name">${escapeHtml(m.name)}</p>` +
       `<p class="verdict ${m.verdict.cls}">${escapeHtml(m.verdict.label)} · ${escapeHtml(scoreText(m))}</p>` +
       (m.mention ? `<p class="mention">${escapeHtml(m.mention.note)}</p>` : "") +
-      nextActionsHtml(m) + partsList(m) + `</article>`;
+      nextActionsHtml(m) + evidenceHtml(m, true) + partsList(m) + `</article>`;
   }
 
   html += `<h2 class="step list-title">AI 추천 후보 전체 검수 (개인 판정 순위 · AI 순위와 별개)</h2>` +
     result.items.map((c) =>
       `<article class="result"><h2>${escapeHtml(c.name)} ${stampHtml(c)} <span class="rank">브랜드 · ${c.personalRank ? `개인 판정 ${c.personalRank}위 · ` : ""}AI 추천 ${escapeHtml(c.rank ?? "-")}위${c.previousRank == null ? " · 신규" : ` · 지난주 ${escapeHtml(c.previousRank)}위`}${brandLink(c)}</span></h2>` +
       `<p class="verdict ${c.verdict.cls}">${escapeHtml(c.verdict.label)} · ${escapeHtml(scoreText(c))}</p>` +
-      nextActionsHtml(c) + partsList(c) + `</article>`).join("");
+      nextActionsHtml(c) + evidenceHtml(c, false) + partsList(c) + `</article>`).join("");
 
   box.innerHTML = html;
   document.getElementById("share").disabled = !result.items.length;
@@ -521,5 +686,5 @@ try {
 } catch { /* 무시 */ }
 }
 if (typeof module !== "undefined" && module.exports) {
-  module.exports = { validateGift, buildGiftResult, splitKeywords };
+  module.exports = { validateGift, buildGiftResult, buildCrossCheck, splitKeywords };
 }
